@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>تحويل الصور إلى مجسمات 3D</title>
+<meta name="claude:search" content="Arabic web tool that turns a turntable video, or a set of photos, of a real object into a 3D model on the phone itself. The person uploads a video of the object spinning, checks the cut-out, builds the model, turns it around on a teal studio stage, sets its real height and places it in the room through the phone camera, and saves STL or textured GLB. Also known as a 3D scanner, video to 3D, photogrammetry, shape from silhouette.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;600;700&display=swap">
+<style>
+/* استوديو تصوير: أخضر مزرق غامق يملأ المسرح، لوحات فاتحة، ومرجاني للأزرار */
+:root{color-scheme:light dark;--stage:#0d4a4c;--stage2:#083436;--bg:light-dark(#fff,#0b1f20);--ink:light-dark(#102a2b,#eaf5f3);--soft:light-dark(#e3f1ee,#12363a);--mute:light-dark(#4a6464,#a5c2bf);--line:light-dark(#b9d3ce,#2a5559);--hot:#ff6a4d;--hotink:#2b0a03}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 Alexandria,Tahoma,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h2{font-size:26px;line-height:1.3}h3{font-size:17px}
+button,input,select{font:inherit;color:inherit}
+button,.pick{min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:transparent;padding:9px 18px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-weight:600;text-align:center}
+.go{background:var(--hot);border-color:var(--hot);color:var(--hotink)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible,.pick:focus-within{outline:3px solid var(--hot);outline-offset:3px}
+input[type=range]{width:100%;height:36px;accent-color:var(--hot);margin:0}
+input[type=number],input[type=text],select{min-height:48px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);padding:6px 12px;width:100%}
+.wrap{max-width:1000px;margin:auto;padding:28px max(16px,4vw)}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.mute{color:var(--mute);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.stage{background:radial-gradient(circle at 50% 42%,#1b7072,var(--stage) 48%,var(--stage2));color:#fff;position:relative}
+.stage header{padding:22px max(16px,4vw) 0;text-align:center}
+h1{font-size:clamp(27px,7vw,46px);line-height:1.25;text-wrap:balance}
+#view{display:block;width:100%;height:min(48vh,440px);touch-action:pan-y;cursor:grab}
+#cap{padding:0 16px 18px;text-align:center;font-size:15px;min-height:46px}
+</style>
+<section class="stage">
+  <header><h1>تحويل الصور إلى مجسمات 3D</h1></header>
+  <canvas id="view" aria-label="عرض المجسم، اسحبه عشان يلف"></canvas>
+  <p id="cap">صوّر القطعة وهي تلف، والأداة تبنيها لك على جوالك.</p>
+</section>
+
+<style>
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;margin-block:12px 8px}
+#list article{display:grid;gap:6px;align-content:start}#list .open{padding:0;border:0;display:block;border-radius:12px;overflow:hidden;background:var(--stage)}#list img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
+#list b{overflow-wrap:anywhere;line-height:1.4}#list .del{min-height:44px;padding:4px 10px;font-size:14px}
+#s1 .tips{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px 28px}
+.tips li{border-top:2px solid var(--line);padding-top:10px}.tips b{display:block}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+.err{background:light-dark(#ffe4dd,#5a2115);border-radius:12px;padding:12px 16px;margin-top:14px}
+progress{width:100%;height:12px;accent-color:var(--hot)}
+</style>
+<main>
+<section id="s1" class="wrap">
+  <h2>اختر مقطع اللفة</h2>
+  <div class="row" style="margin-top:14px">
+    <label class="pick go">اختر مقطع<input type="file" id="fvid" accept="video/*"></label>
+    <label class="pick">اختر صور بدالها<input type="file" id="fimg" accept="image/*" multiple></label>
+    <button id="demo">جرّب بمثال جاهز</button>
+  </div>
+  <p class="mute" style="margin-top:10px">المقطع ما يطلع من جهازك. كل الحساب يصير هنا في المتصفح.</p>
+  <div id="mine" hidden><h2 style="margin-top:30px">مجسماتي</h2><div id="list"></div><p class="mute" id="mmsg" role="status">محفوظة على هذا المتصفح بس. إذا مسحت بياناته تروح.</p></div>
+  <ul class="tips">
+    <li><b>الجوال ثابت وعلى مستوى القطعة</b>حطه على حامل قدامها، مو من فوق. كل ما كان أوطى طلع السطح العلوي أصح.</li>
+    <li><b>القطعة تلف لفة كاملة</b>على قاعدة دوارة، تقريباً 30 ثانية، بسرعة هادية. لا تلمس القطعة نفسها.</li>
+    <li><b>خلفية سادة بلون بعيد عن لونها</b>قطعة فاتحة قدام خلفية غامقة والعكس. وغطِّ القاعدة بنفس لون الخلفية.</li>
+    <li><b>القطعة كلها داخل الصورة</b>اترك فراغ حولها من كل جهة، واقفل التركيز والإضاءة قبل تبدأ.</li>
+    <li><b>وش اللي ما يطلع؟</b>التجاويف. الكوب يطلع مصمت من فوق، والعيون المحفورة تنمسح. والشفاف ما ينفع.</li>
+  </ul>
+</section>
+
+<section id="busy" class="wrap" hidden aria-live="polite">
+  <h2 id="btxt">لحظة</h2>
+  <progress id="bar" max="1" value="0" style="margin-top:14px"></progress>
+  <p class="mute">خلّ الصفحة مفتوحة قدامك لين تخلص.</p>
+  <button id="cancel" style="margin-top:12px">إلغاء</button>
+</section>
+<div class="wrap" id="errbox" style="padding-block:0" hidden><p class="err" id="err" role="alert"></p></div>
+
+<style>
+#s2 .cols,#s3 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:24px;margin-top:16px;align-items:start}
+#pv{width:100%;max-height:62vh;object-fit:contain;display:block;background:var(--stage2);border-radius:12px;touch-action:manipulation;cursor:crosshair}
+.ctl{display:grid;gap:16px}.ctl label{display:block;font-weight:600}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-top:6px}
+.seg button{padding:6px 8px;font-size:15px}.seg [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two canvas{width:100%;border-radius:10px;display:block;background:var(--stage2)}
+summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:5px}
+details .ctl{padding-top:8px}
+</style>
+<section id="s2" class="wrap" hidden>
+  <h2>تأكد إن القص صح</h2>
+  <p>القطعة لازم تبان بلونها، وكل شي غيرها مغطى بالمرجاني.</p>
+  <div class="cols">
+    <div>
+      <canvas id="pv" aria-label="معاينة القص، المس الصورة عشان تصلح"></canvas>
+      <label for="fr" class="mute">تنقّل بين الصور وشيك عليها</label>
+      <input type="range" id="fr" min="0" max="0" value="0">
+    </div>
+    <div class="ctl">
+      <div><b>المس الصورة عشان تصلح القص</b>
+        <div class="seg" id="tool">
+          <button data-v="bg" aria-pressed="true">هذي خلفية</button>
+          <button data-v="fg" aria-pressed="false">هذي من القطعة</button>
+        </div>
+        <button id="undo" style="margin-top:6px;width:100%" disabled>تراجع عن آخر لمسة</button>
+      </div>
+      <div><label for="thr">قوة القص</label><input type="range" id="thr" min="30" max="250" value="100"></div>
+      <div><label for="base">خط الأرض: ارفعه لين يلمس أسفل القطعة</label><input type="range" id="base" min="0" max="1000" value="0" dir="ltr"></div>
+      <div id="turnbox"><b>بداية اللفة ونهايتها</b>
+        <p class="mute">الصورتين لازم تكون نفس الوضعية. إذا مختلفة، حرّك النهاية.</p>
+        <div class="two"><canvas id="ta"></canvas><canvas id="tb"></canvas></div>
+        <label for="t0" class="mute">البداية</label><input type="range" id="t0" dir="ltr">
+        <label for="t1" class="mute">النهاية</label><input type="range" id="t1" dir="ltr">
+        <button id="reex" style="width:100%" hidden>خذ الصور من جديد بهذا الوقت</button>
+      </div>
+      <div><b>الدقة</b><div class="seg" id="qual">
+        <button data-v="112" aria-pressed="false">سريعة</button><button data-v="168" aria-pressed="true">عادية</button><button data-v="240" aria-pressed="false">عالية</button></div></div>
+      <details><summary>إعدادات زيادة</summary><div class="ctl">
+        <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="fill" style="width:24px;height:24px;accent-color:var(--hot)">القطعة ما فيها فتحات، سد كل الفراغات</label>
+        <div><label for="zoom">الزوم اللي صورت فيه</label><select id="zoom"><option value="0.6">0.6x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="3">3x</option><option value="5">5x أو أكثر</option></select></div>
+        <div><label for="dir">اتجاه اللف</label><select id="dir"><option value="0" selected>اعرفه تلقائي</option><option value="1">وجه القطعة يمشي لليمين</option><option value="-1">وجه القطعة يمشي لليسار</option></select></div>
+      </div></details>
+      <div class="row"><button class="go" id="build" style="flex:1">ابنِ المجسم</button><button id="back">مقطع ثاني</button></div>
+    </div>
+  </div>
+</section>
+
+<style>
+#dims{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;direction:ltr;text-align:right}
+.note{background:var(--soft);border-radius:12px;padding:12px 16px}
+</style>
+<section id="s3" class="wrap" hidden>
+  <h2>مجسمك جاهز</h2>
+  <div class="cols">
+    <div class="ctl">
+      <div><label for="hmm">ارتفاع القطعة الحقيقي بالمليمتر</label>
+        <input type="number" id="hmm" min="1" max="2000" step="0.1" value="100" inputmode="decimal" dir="ltr">
+        <p class="mute">قسها بالمسطرة من تحت لفوق، والباقي ينضبط لحاله.</p></div>
+      <div><span class="mute">العرض × العمق × الارتفاع</span><p id="dims"></p></div>
+      <div><label for="nm">اسم القطعة</label><input type="text" id="nm" maxlength="60" placeholder="مثلاً: كوب أزرق"></div>
+      <button class="go" id="keep" disabled>احفظه في مجسماتي</button>
+      <p class="mute" id="kmsg" role="status"></p>
+      <div class="row"><button id="stl">نزّل STL للطباعة</button><button id="glb">نزّل ملف الألوان</button></div>
+      <p class="mute" id="saved" role="status"></p>
+      <div><button id="ar" style="width:100%" disabled>شوفه في غرفتك</button><p class="mute" id="armsg" role="status"></p></div>
+    </div>
+    <div class="ctl">
+      <p class="note" id="qnote"></p>
+      <div class="live"><label for="smooth">نعومة السطح</label><input type="range" id="smooth" min="0" max="20" value="5"></div>
+      <div class="row"><button id="col" aria-pressed="true">أخفِ الألوان</button><button id="mir" class="live">اقلبه يمين ويسار</button></div>
+      <p class="mute live">إذا طلعت الكتابة أو الجهات معكوسة، اضغط "اقلبه".</p>
+      <div class="row"><button id="again" class="live">ارجع عدّل القص</button><button id="fresh">قطعة جديدة</button></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<script type="text/plain" id="wsrc">
+/* ===== العامل: القص، المعايرة، النحت ===== */
+let F=[],W=0,H=0;                       // F[i]={px:Uint8ClampedArray,t}
+const post=(m,t)=>postMessage(m,t||[]), prog=(p,s)=>post({type:'prog',p,s});
+
+function solve(A,b,n){for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;[A[i],A[p]]=[A[p],A[i]];[b[i],b[p]]=[b[p],b[i]];const d=A[i][i]||1e-9;for(let r=i+1;r<n;r++){const k=A[r][i]/d;if(!k)continue;for(let c=i;c<n;c++)A[r][c]-=k*A[i][c];b[r]-=k*b[i]}}for(let i=n-1;i>=0;i--){for(let c=i+1;c<n;c++)b[i]-=A[i][c]*b[c];b[i]/=A[i][i]||1e-9}return b}
+// مسافة لون عن الخلفية: السطوع الأغمق يُخفَّف عشان الظل ما ينحسب من القطعة
+function cd(r,g,b,R,G,B){const dy=.299*(r-R)+.587*(g-G)+.114*(b-B),du=(b-B)-dy,dv=(r-R)-dy,k=dy<0?.42:.75;return Math.sqrt(k*k*dy*dy+1.1*du*du+1.5*dv*dv)}
+
+function distMap(px){
+  const S=[],mx=Math.round(W*.05),my=Math.round(H*.05),st=Math.max(2,Math.round(W/130));
+  for(let y=0;y<H*.96;y+=st)for(let x=0;x<W;x+=st){const ring=(x<mx||x>=W-mx)&&y<H*.8||y<my;S.push([x/W-.5,y/H-.5,(y*W+x)*4,ring])}
+  let C=null,n=1;
+  const ev=(x,y,c)=>{const q=C[c];return n==1?q[0]:n==3?q[0]+q[1]*x+q[2]*y:q[0]+q[1]*x+q[2]*y+q[3]*x*x+q[4]*x*y+q[5]*y*y};
+  { // بداية: وسيط لون الإطار
+    const m=[[],[],[]];for(const s of S)if(s[3])for(let c=0;c<3;c++)m[c].push(px[s[2]+c]);
+    C=m.map(a=>(a.sort((p,q)=>p-q),[a[a.length>>1]]))}
+  for(const [deg,ringOnly,lim] of [[3,1,45],[3,1,22],[6,0,16],[6,0,13]]){
+    const A=[0,1,2].map(()=>Array.from({length:deg},()=>new Float64Array(deg))),B=[0,1,2].map(()=>new Float64Array(deg));let cnt=0;
+    for(const s of S){if(ringOnly&&!s[3])continue;const[x,y,i]=s;
+      if(cd(px[i],px[i+1],px[i+2],ev(x,y,0),ev(x,y,1),ev(x,y,2))>lim)continue;cnt++;
+      const v=[1,x,y,x*x,x*y,y*y];for(let c=0;c<3;c++)for(let a=0;a<deg;a++){B[c][a]+=v[a]*px[i+c];for(let b=0;b<deg;b++)A[c][a][b]+=v[a]*v[b]}}
+    if(cnt<60)break;for(let c=0;c<3;c++)for(let a=0;a<deg;a++)A[c][a][a]+=cnt*1e-5;
+    const N=[0,1,2].map(c=>solve(A[c],B[c],deg));n=deg;C=N}
+  const D=new Float32Array(W*H);
+  for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++,i++){const X=x/W-.5,Y=y/H-.5,k=i*4;D[i]=cd(px[k],px[k+1],px[k+2],ev(X,Y,0),ev(X,Y,1),ev(X,Y,2))}
+  return D}
+function otsu(D){const h=new Float64Array(100);for(let i=0;i<D.length;i+=3)h[Math.min(99,D[i]|0)]++;let T=0,s=0;for(let i=0;i<100;i++){T+=h[i];s+=i*h[i]}let w=0,m=0,b=0,t=20;for(let i=0;i<100;i++){w+=h[i];m+=i*h[i];if(!w||w==T)continue;const a=m/w-(s-m)/(T-w),v=w*(T-w)*a*a;if(v>b){b=v;t=i}}return Math.max(11,Math.min(26,t*.5))}
+
+function segment(i,o){
+  const f=F[i],px=f.px;if(!f.D){f.D=distMap(px)}const D=f.D;
+  if(!o.auto)o.auto=otsu(D);const thr=o.auto*o.thr/100,N=W*H;let m=new Uint8Array(N);
+  for(let k=0;k<N;k++)m[k]=D[k]>thr?1:0;
+  for(const t of o.taps){const lim=t.kind=='bg'?Math.max(14,thr*1.1):16,val=t.kind=='bg'?0:1;
+    for(let k=0,q=0;k<N;k++,q+=4)if(m[k]!=val&&(val==0||D[k]>thr*.35)&&cd(px[q],px[q+1],px[q+2],t.r,t.g,t.b)<lim)m[k]=val}
+  const cut=Math.round(H*(1-o.base));if(cut<H)m.fill(0,cut*W);
+  // أغلبية 3×3
+  const a=new Uint8Array(N);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const k=y*W+x;a[k]=m[k-W-1]+m[k-W]+m[k-W+1]+m[k-1]+m[k]+m[k+1]+m[k+W-1]+m[k+W]+m[k+W+1]>4?1:0}m=a;
+  // أكبر قطعة، مع أفضلية للوسط
+  const L=new Int32Array(N),Q=new Int32Array(N);let id=0,best=0,bs=0,ba=0;
+  for(let s=0;s<N;s++)if(m[s]&&!L[s]){id++;let h=0,t=0,sx=0;Q[t++]=s;L[s]=id;while(h<t){const p=Q[h++],x=p%W;sx+=x;if(m[p-1]&&!L[p-1]){L[p-1]=id;Q[t++]=p-1}if(m[p+1]&&!L[p+1]){L[p+1]=id;Q[t++]=p+1}if(p>=W&&m[p-W]&&!L[p-W]){L[p-W]=id;Q[t++]=p-W}if(p+W<N&&m[p+W]&&!L[p+W]){L[p+W]=id;Q[t++]=p+W}}
+    const sc=t*(1-1.2*Math.abs(sx/t/W-.5));if(sc>bs){bs=sc;best=id;ba=t}}
+  for(let k=0;k<N;k++)m[k]=best&&L[k]==best?1:0;
+  // سد اللمعة والملصقات، وترك الفراغ اللي تبان منه الخلفية فعلاً (مثل يد الكوب)
+  L.fill(0);id=0;for(let s=0;s<N;s++)if(!m[s]&&!L[s]){id++;let h=0,t=0,edge=0,ds=0,cr=0,cg=0,cb=0;Q[t++]=s;L[s]=id;while(h<t){const p=Q[h++],x=p%W;ds+=D[p];cr+=px[p*4];cg+=px[p*4+1];cb+=px[p*4+2];if(x==0||x==W-1||p<W||p>=N-W)edge=1;if(x>0&&!m[p-1]&&!L[p-1]){L[p-1]=id;Q[t++]=p-1}if(x<W-1&&!m[p+1]&&!L[p+1]){L[p+1]=id;Q[t++]=p+1}if(p>=W&&!m[p-W]&&!L[p-W]){L[p-W]=id;Q[t++]=p-W}if(p+W<N&&!m[p+W]&&!L[p+W]){L[p+W]=id;Q[t++]=p+W}}if(!edge&&(t<ba*.004||t<ba*.3&&ds/t>thr*.42||o.fill||o.taps.some(a=>a.kind=='fg'&&cd(cr/t,cg/t,cb/t,a.r,a.g,a.b)<12)))for(let j=0;j<t;j++)m[Q[j]]=1}
+  let x0=W,x1=-1,y0=H,y1=-1;for(let y=0,k=0;y<H;y++)for(let x=0;x<W;x++,k++)if(m[k]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  return{m,area:ba,x0,x1,y0,y1,cut}}
+
+function edt(src,w,h,val){ // مربع المسافة لأقرب بكسل قيمته val
+  const INF=1e9,g=new Float32Array(w*h),n=Math.max(w,h),f=new Float32Array(n),d=new Float32Array(n),v=new Int32Array(n),z=new Float32Array(n+1);
+  const one=len=>{let k=0;v[0]=0;z[0]=-INF;z[1]=INF;for(let q=1;q<len;q++){let s;for(;;){const p=v[k];s=((f[q]+q*q)-(f[p]+p*p))/(2*q-2*p);if(s<=z[k]&&k>0)k--;else break}if(s<=z[k]){v[k]=q}else{k++;v[k]=q;z[k]=s}z[k+1]=INF}k=0;for(let q=0;q<len;q++){while(z[k+1]<q)k++;const p=v[k];d[q]=(q-p)*(q-p)+f[p]}};
+  for(let i=0;i<w*h;i++)g[i]=src[i]==val?0:1e6;
+  for(let x=0;x<w;x++){for(let y=0;y<h;y++)f[y]=g[y*w+x];one(h);for(let y=0;y<h;y++)g[y*w+x]=d[y]}
+  for(let y=0;y<h;y++){for(let x=0;x<w;x++)f[x]=g[y*w+x];one(w);for(let x=0;x<w;x++)g[y*w+x]=d[x]}
+  return g}
+
+let V=[],cx0,cy0,cw,ch;                 // V[i]={s:Int16 sdf×16,c,s_,bp:[u,v..]}
+let cam;                                // {e,u0,roll,f}
+function camK(p){const ce=Math.cos(p.e),se=Math.sin(p.e);return{...p,ce,se,cr:Math.cos(p.roll),sr:Math.sin(p.roll),tx:(W/2-p.u0)/p.f,cx:W/2,cy:H/2}}
+function samp(s,u,v){u-=cx0;v-=cy0;if(u<0||v<0||u>=cw-1||v>=ch-1)return -40;const x=u|0,y=v|0,a=u-x,b=v-y,k=y*cw+x;return((s[k]*(1-a)+s[k+1]*a)*(1-b)+(s[k+cw]*(1-a)+s[k+cw+1]*a)*b)/16}
+function at(K,q,X,Y,Z){ // قيمة sdf لنقطة في صورة
+  const x=X*q.c+Z*q.n,z=Z*q.c-X*q.n,dp=1-Y*K.se-z*K.ce,a=(x-K.tx)/dp,b=(Y*K.ce-z*K.se)/dp;
+  return samp(q.s,K.cx+K.f*(a*K.cr-b*K.sr),K.cy-K.f*(a*K.sr+b*K.cr))}
+const setA=(q,a)=>{q.a=a;q.c=Math.cos(a);q.n=Math.sin(a)};
+// كل شعاع على حافة القص لازم يلمس المجسم؛ وإلا فيه خطأ في الزاوية أو الكاميرا
+function rayGap(K,q,u,v,vs,R,steps){
+  const du=(u-K.cx)/K.f,dv=(K.cy-v)/K.f,a=du*K.cr+dv*K.sr,b=dv*K.cr-du*K.sr;let g=-12;
+  for(let i=0;i<steps;i++){const t=1+R*(2*(i+.5)/steps-1),x=K.tx+t*a,Y=K.se+t*(b*K.ce-K.se),z=K.ce-t*(b*K.se+K.ce),X=x*q.c-z*q.n,Z=x*q.n+z*q.c;
+    let m=20;for(let j=0;j<vs.length;j++){if(vs[j]===q)continue;const d=at(K,vs[j],X,Y,Z);if(d<m){m=d;if(m<=g)break}}
+    if(m>g){g=m;if(g>=0)return 0}}
+  return -g}
+function cost(p,vs,R,pts){const K=camK(p);let s=0,n=0;for(const q of vs){const L=q.bp.length/2,st=Math.max(1,L/pts);for(let k=0;k<L;k+=st){const j=(k|0)*2;s+=Math.min(10,rayGap(K,q,q.bp[j],q.bp[j+1],vs,R,44));n++}}return s/n}
+const every=(a,n)=>a.length<=n?a:Array.from({length:n},(_,i)=>a[Math.floor(i*a.length/n)]);
+
+function motion(){ // اتجاه اللف وسرعته من حركة الوجه الأمامي
+  const n=F.length,G=F.map((f,i)=>{const g=new Float32Array(cw*ch);for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const k=((y+cy0)*W+x+cx0)*4;g[y*cw+x]=f.px[k]*.3+f.px[k+1]*.59+f.px[k+2]*.11}return g});
+  const R=cw/2,M=Math.max(4,Math.min(40,Math.ceil(R*Math.min(.6,2.6*2*Math.PI/n)))),c=Math.round(cam.u0-cx0),hw=Math.round(R*.3),tot=new Float64Array(2*M+1),per=[];let vote=0;
+  for(let i=0;i<n;i++){const A=G[i],B=G[(i+1)%n],ma=V[i].s,e=new Float64Array(2*M+1);
+    for(let s=-M;s<=M;s++){let a=0,m=0;for(let y=2;y<ch;y+=3)for(let x=c-hw;x<=c+hw;x+=2){const x2=x+s;if(x<0||x>=cw||x2<0||x2>=cw||ma[y*cw+x]<48)continue;a+=Math.abs(A[y*cw+x]-B[y*cw+x2]);m++}e[s+M]=m>30?a/m:0;tot[s+M]+=e[s+M]}let a=1e18,b=1e18;for(let s=1;s<=M;s++){a=Math.min(a,e[M+s]);b=Math.min(b,e[M-s])}vote+=Math.sign(b-a);per.push(e)}
+  let bp=1e18,bn=1e18;for(let s=1;s<=M;s++){bp=Math.min(bp,tot[M+s]);bn=Math.min(bn,tot[M-s])}
+  const dir=bp<=bn?1:-1,conf=Math.abs(vote)/n;
+  return{dir,conf,per,M}}
+function speeds(mo,dir){const n=mo.per.length,M=mo.M,r=mo.per.map(e=>{let b=1,bv=1e18;for(let s=0;s<=M;s++){const v=e[M+dir*s];if(v<bv){bv=v;b=s}}if(b>0&&b<M){const l=e[M+dir*(b-1)],h=e[M+dir*(b+1)],d=l-2*bv+h;if(d>1e-6)b+=.5*(l-h)/d}return b});
+  const med=[...r].sort((a,b)=>a-b)[n>>1]||1;let o=r.map((_,i)=>{const w=[];for(let k=-3;k<=3;k++)w.push(r[(i+k+n)%n]);w.sort((a,b)=>a-b);return Math.max(.35*med,Math.min(2.2*med,w[3]))});
+  o=o.map((_,i)=>(o[(i-1+n)%n]+2*o[i]+o[(i+1)%n])/4);return o}
+
+function build(o){
+  const n=F.length;V=[];let bx0=W,bx1=0,by0=H,by1=0,touch=0,sm=0;const segs=[],areas=[];
+  for(let i=0;i<n;i++){const s=segment(i,o);F[i].D=null;segs.push(s);areas.push(s.area);if(s.area>W*H*.002){bx0=Math.min(bx0,s.x0);bx1=Math.max(bx1,s.x1);by0=Math.min(by0,s.y0);by1=Math.max(by1,s.y1);if(s.x0<3||s.x1>W-4||s.y0<3||(s.y1>H-4&&s.cut>=H))touch++}prog(.02+.2*i/n,'أفصل القطعة عن الخلفية')}
+  const med=[...areas].sort((a,b)=>a-b)[n>>1];
+  if(med<W*H*.004)throw new Error('ما قدرت ألقى القطعة في الصور. ارجع للقص والمس الخلفية، أو صوّرها قدام خلفية بلون مختلف عنها.');
+  if(touch>n*.35)throw new Error('القطعة، أو جزء من الخلفية، واصل لحافة الصورة. إذا القص ناقص المس الأجزاء اللي من الخلفية. وإذا القطعة نفسها مقصوصة صوّرها من أبعد.');
+  cx0=Math.max(0,bx0-14);cy0=Math.max(0,by0-14);cw=Math.min(W,bx1+15)-cx0;ch=Math.min(H,by1+15)-cy0;
+  for(let i=0;i<n;i++){const s=segs[i],c=new Uint8Array(cw*ch);for(let y=0;y<ch;y++)c.set(s.m.subarray((y+cy0)*W+cx0,(y+cy0)*W+cx0+cw),y*cw);
+    const a=edt(c,cw,ch,0),b=edt(c,cw,ch,1),S=new Int16Array(cw*ch),bp=[];
+    for(let k=0;k<S.length;k++)S[k]=Math.max(-32000,Math.min(32000,16*(c[k]?Math.sqrt(a[k])-.5:.5-Math.sqrt(b[k]))));
+    // تنعيم خفيف لحافة القص
+    const T=new Int16Array(S);for(let y=1;y<ch-1;y++)for(let x=1;x<cw-1;x++){const k=y*cw+x;if(S[k]<64&&S[k]>-64)T[k]=(4*S[k]+2*(S[k-1]+S[k+1]+S[k-cw]+S[k+cw])+S[k-cw-1]+S[k-cw+1]+S[k+cw-1]+S[k+cw+1])/16}
+    for(let y=2;y<ch-2;y++)for(let x=2;x<cw-2;x++){const k=y*cw+x;if(c[k]&&a[k]<1.5&&y+cy0<s.cut-4)bp.push(x+cx0,y+cy0)}
+    // ترتيب عشوائي ثابت عشان العينات تتوزع
+    for(let k=bp.length/2-1,r=7;k>0;k--){r=(r*16807)%2147483647;const j=r%(k+1),x=bp[2*k],y=bp[2*k+1];bp[2*k]=bp[2*j];bp[2*k+1]=bp[2*j+1];bp[2*j]=x;bp[2*j+1]=y}
+    V.push({s:T,bp,i,area:s.area,x0:s.x0,x1:s.x1,y0:s.y0,y1:s.y1});if(i%6==0)prog(.22+.08*i/n,'أجهّز حدود القطعة')}
+  let u0=0;for(const q of V)u0+=(q.x0+q.x1)/2/n;
+  cam={e:.12,u0,roll:0,f:.77*Math.max(W,H)*o.zoom};
+  const mo=motion();let dir=o.dir||mo.dir;
+  // الزوايا المبدئية من سرعة الحركة، أو منتظمة
+  const setup=(sp)=>{let a=0;const t=sp.reduce((x,y)=>x+y);V.forEach((q,i)=>{setA(q,dir*a);a+=2*Math.PI*sp[i]/t})};
+  const uni=o.photos?V.map(()=>1):F.map((f,i)=>i<n-1?F[i+1].t-f.t:Math.max(1e-3,o.tEnd-f.t));
+  const R=Math.min(.6,1.15*Math.max(...V.map(q=>Math.max(q.x1-u0,u0-q.x0)))/cam.f/(1-.5*(cw/2)/cam.f));
+  let good=V.filter(q=>q.area>med*.35);
+  const fit=(p,vs,pts,steps)=>{let best=cost(p,vs,R,pts);let d={...steps};for(let it=0;it<7;it++){let moved=0;for(const k in d){for(const s of[1,-1]){const q={...p,[k]:p[k]+s*d[k]};if(q.e<-.12||q.e>.8)continue;const c=cost(q,vs,R,pts);if(c<best-1e-4){best=c;p=q;moved=1;break}}}if(!moved)for(const k in d)d[k]/=2}return[p,best]};
+  prog(.32,'أحسب زاوية الكاميرا');
+  let win=null;const opts=[uni];if(!o.photos)opts.push(speeds(mo,dir));
+  const sub=every(good,20);
+  for(const sp of opts){setup(sp);for(const e of[.05,.2,.42]){const r=fit({...cam,e},sub,14,{e:.08,u0:cw*.012,roll:.015});if(!win||r[1]<win[1])win=[r[0],r[1],sp];prog(.32+.04*opts.indexOf(sp)+.01,'أحسب زاوية الكاميرا')}}
+  cam=win[0];setup(win[2]);
+  // التواء زمني ناعم: نلقى وين أسرعت اليد ووين أبطت، من التردد المنخفض للأعلى
+  if(!o.photos){const base=V.map(q=>q.a),tau=base.map(a=>dir*(a-base[0]));let h=new Float64Array(12);
+    const apply=h=>V.forEach((q,i)=>{let d=0;for(let k=0;k<6;k++)d+=h[2*k]*Math.sin((k+1)*tau[i])+h[2*k+1]*(Math.cos((k+1)*tau[i])-1);setA(q,base[i]+dir*d)});
+    const mono=h=>{for(let i=0;i<48;i++){const t=i*Math.PI/24;let d=1;for(let k=0;k<6;k++)d+=(k+1)*(h[2*k]*Math.cos((k+1)*t)-h[2*k+1]*Math.sin((k+1)*t));if(d<.12)return false}return true};
+    let b=win[1];const vs=every(good,24),ev=()=>cost(cam,vs,R,12);
+    // عدة بدايات: القطع شبه الدائرية تعلق في حل غلط لو بدأنا من وحدة
+    const S=[];for(const x of[-.7,-.35,0,.35,.7])for(const y of[-.7,-.35,0,.35,.7])for(const z of[-.2,.2]){const q=new Float64Array(12);q[0]=x;q[1]=y;q[2]=z;if(!x&&!y)q[2]=0;if(!mono(q))continue;apply(q);S.push([cost(cam,vs,R,8),q])}
+    S.sort((p,q)=>p[0]-q[0]);
+    const descend=(stages,p0,p1)=>{let si=0;apply(h);b=ev();
+    for(const[K2,s0,its]of stages){let s=s0;for(let it=0;it<its;it++){let mv=0;for(let q=0;q<2*K2;q++)for(const sg of[1,-1]){const d=sg*s/(1+(q>>1)*.5);h[q]+=d;if(mono(h)){apply(h);const c=ev();if(c<b-1e-4){b=c;mv=1;while(true){h[q]+=d;if(!mono(h)){h[q]-=d;break}apply(h);const c2=ev();if(c2<b-1e-4)b=c2;else{h[q]-=d;break}}break}}h[q]-=d}
+        if(!mv)s/=2;prog(p0+(p1-p0)*(si+it/its)/stages.length,'أعرف سرعة اللف')}
+      apply(h);const f=fit(cam,vs,12,{e:.03,u0:cw*.006,roll:.008});cam=f[0];b=ev();si++}};
+    let top=null;const cam0=cam,pick=S.slice(0,5);pick.forEach((s,i)=>{cam=cam0;h=s[1].slice();descend([[2,.25,4],[3,.12,3]],.35+.03*i/5,.35+.03*(i+1)/5);if(!top||b<top[0])top=[b,h.slice(),cam]});
+    h=top[1];cam=top[2];descend([[4,.1,4],[6,.05,4]],.38,.42);
+    apply(h);win[1]=b}
+  // تصحيح زاوية كل صورة: يد الإنسان ما تلف بسرعة ثابتة
+  const step=2*Math.PI/n;
+  for(let round=0;round<4;round++){
+    const K=camK(cam),ref=every(good,26),off=new Float64Array(n),wt=new Float64Array(n),rg=[2.4,1.4,.8,.4][round]*Math.max(step,.05);
+    for(const q of good){const a0=q.a,cs=[];const L=q.bp.length/2,m=Math.min(34,L);
+      for(let k=-4;k<=4;k++){setA(q,a0+k/4*rg);let s=0;for(let j=0;j<m;j++)s+=Math.min(8,rayGap(K,q,q.bp[2*j],q.bp[2*j+1],ref,R,40));cs.push(s/m+.012*Math.abs(k))}
+      setA(q,a0);let b=4;for(let k=0;k<9;k++)if(cs[k]<cs[b])b=k;let x=b-4;if(b>0&&b<8){const d=cs[b-1]-2*cs[b]+cs[b+1];if(d>1e-6)x+=Math.max(-.5,Math.min(.5,.5*(cs[b-1]-cs[b+1])/d))}
+      off[q.i]=x/4*rg;wt[q.i]=Math.max(...cs)-cs[b]+.02}
+    // تنعيم التصحيح بين الصور المتجاورة
+    const sm=V.map((_,i)=>{let s=0,w=0;for(let k=-2;k<=2;k++){const j=(i+k+n)%n,g=wt[j]*[1,.6,.25][Math.abs(k)];s+=off[j]*g;w+=g}return w?s/w:0}),mean=sm.reduce((a,b)=>a+b)/n;
+    V.forEach((q,i)=>setA(q,q.a+sm[i]-mean));
+    const r=fit(cam,every(good,24),16,{e:.03/(round+1),u0:cw*.006/(round+1),roll:.008/(round+1)});cam=r[0];win[1]=r[1];
+    prog(.42+.06*(round+1),'أصحح زاوية كل صورة')}
+  // استبعاد الصور اللي ما تركب مع الباقي
+  {const K=camK(cam),ref=every(good,30),e=good.map(q=>{let s=0,m=Math.min(40,q.bp.length/2);for(let j=0;j<m;j++)s+=Math.min(10,rayGap(K,q,q.bp[2*j],q.bp[2*j+1],ref,R,40));return s/m}),md=[...e].sort((a,b)=>a-b)[e.length>>1];good=good.filter((q,i)=>e[i]<Math.max(2.2,md*3.5))}
+  carve(o,good,R,win[1],mo,dir)}
+
+function carve(o,vs,R,err,mo,dir){
+  const K=camK(cam),n=vs.length,Yat=v=>{const t=(K.cy-v)/K.f;return t/(K.ce+t*K.se)};
+  let ty=-9,by=9;for(const q of vs){ty=Math.max(ty,Yat(q.y0));by=Math.min(by,Yat(q.y1))}
+  const pad=R*Math.abs(Math.tan(cam.e))+.02*(ty-by);ty+=pad;by-=pad;
+  const h=Math.max(2*R,ty-by)/o.grid,nx=Math.ceil(2*R/h)+4,ny=Math.ceil((ty-by)/h)+4,nz=nx,N=nx*ny*nz,G=new Float32Array(N).fill(-3);
+  const ox=-R-1.5*h,oy=by-1.5*h,kth=Math.max(1,Math.round(n*.03)+1);
+  // ترتيب متباعد: يرفض الفراغ بسرعة
+  const ord=[],g=[11,7,5,3,13,1].find(k=>{let a=k,b=n;while(b)[a,b]=[b,a%b];return a==1});for(let i=0,j=0;i<n;i++,j=(j+Math.max(g,Math.floor(n*.382)|1))%n)if(!ord.includes(vs[j]))ord.push(vs[j]);for(const q of vs)if(!ord.includes(q))ord.push(q);
+  const low=new Float32Array(kth);
+  const field=(X,Y,Z,floor)=>{low.fill(99);let mx=0;for(let j=0;j<n;j++){const d=at(K,ord[j],X,Y,Z);if(d<low[mx]){low[mx]=d;mx=0;for(let k=1;k<kth;k++)if(low[k]>low[mx])mx=k;if(low[mx]<floor)return floor}}return low[mx]};
+  const B=4,ppu=K.f*1.35*h,rad=B*.5*1.7321*ppu;
+  for(let z=1;z<nz-1;z+=B){for(let y=1;y<ny-1;y+=B)for(let x=1;x<nx-1;x+=B){
+      const c=field(ox+(x+1.5)*h,oy+(y+1.5)*h,ox+(z+1.5)*h,-rad-3);if(c<=-rad-2.5)continue;const full=c>rad+3;
+      for(let k=z;k<Math.min(z+B,nz-1);k++)for(let j=y;j<Math.min(y+B,ny-1);j++)for(let i=x;i<Math.min(x+B,nx-1);i++)G[(k*ny+j)*nx+i]=full?20:field(ox+i*h,oy+j*h,ox+k*h,-3)}
+    prog(.68+.2*z/nz,'أنحت المجسم')}
+  // أكبر كتلة فقط
+  {const L=new Uint8Array(N),Q=new Int32Array(N);let bs=0,bi=-1;const st=nx*ny,fill=(s,v)=>{let a=0,t=0;Q[t++]=s;L[s]=v;while(a<t){const p=Q[a++];for(const d of[1,-1,nx,-nx,st,-st]){const q=p+d;if(G[q]>0&&L[q]<v){L[q]=v;Q[t++]=q}}}return t};
+   for(let s=0;s<N;s++)if(G[s]>0&&!L[s]){const t=fill(s,1);if(t>bs){bs=t;bi=s}}
+   if(bs<60)throw new Error('الصور ما ركبت مع بعض. تأكد إن بداية اللفة ونهايتها نفس الوضعية، وإن القص نظيف في كل الصور.');
+   fill(bi,2);for(let s=0;s<N;s++)if(G[s]>0&&L[s]!=2)G[s]=-1}
+  // الكاميرا المرفوعة تضيف مخروط وهمي فوق وتحت السطح المستوي: نقصه
+  {const A=new Float64Array(ny);for(let k=0;k<nz;k++)for(let j=0;j<ny;j++){const b=(k*ny+j)*nx;for(let i=0;i<nx;i++)if(G[b+i]>0)A[j]++}
+   // زاوية النظر الفعلية عند القاع والقمة (مع المنظور)
+   const mid=k=>{const v=vs.map(q=>q[k]).sort((a,b)=>a-b);return v[v.length>>1]},eb=cam.e+Math.atan((mid('y1')-K.cy)/K.f),et=cam.e+Math.atan((mid('y0')-K.cy)/K.f);
+   const r=A.map(a=>Math.sqrt(a/Math.PI)),rm=Math.max(...r);
+   const scan=(s,d,e)=>{const te=Math.tan(Math.abs(e)),lim=.85/Math.max(te,.02);let j=s;while(j>0&&j<ny-1&&!A[j])j+=d;const st=j;let last=st;while(j>1&&j<ny-2&&(j-st)*d<rm*te*1.3+2){if((r[j+2*d]-r[j])/2>=lim)last=j+d;j+=d}return last==st?null:last};
+   {const a=eb>.02&&eb<.7?scan(1,1,eb):null,b=et>.02&&et<.32?scan(ny-2,-1,et):null,pk=K.f*h;
+     for(let k=0;k<nz;k++)for(let j=0;j<ny;j++){let c=99;if(a!=null)c=Math.min(c,(j-a)*pk);if(b!=null)c=Math.min(c,(b-j)*pk);if(c<20){const q=(k*ny+j)*nx;for(let i=0;i<nx;i++)if(G[q+i]>c)G[q+i]=c}}}}
+  prog(.9,'أقفل السطح');
+  // Surface nets
+  const id=new Int32Array(N).fill(-1),P=[],T=[],st=nx*ny,co=[0,1,nx,nx+1,st,st+1,st+nx,st+nx+1],E=[[0,1],[0,2],[0,4],[1,3],[1,5],[2,3],[2,6],[3,7],[4,5],[4,6],[5,7],[6,7]];
+  for(let k=0;k<nz-1;k++)for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const c=(k*ny+j)*nx+i;let m=0;for(let q=0;q<8;q++)if(G[c+co[q]]>0)m|=1<<q;if(m==0||m==255)continue;
+    let x=0,y=0,z=0,e=0;for(const[a,b]of E){const A=m>>a&1,B2=m>>b&1;if(A==B2)continue;const ga=G[c+co[a]],gb=G[c+co[b]],t=ga/(ga-gb);x+=(a&1)+t*((b&1)-(a&1));y+=(a>>1&1)+t*((b>>1&1)-(a>>1&1));z+=(a>>2)+t*((b>>2)-(a>>2));e++}
+    id[c]=P.length/3;P.push(ox+(i+x/e)*h,oy+(j+y/e)*h,ox+(k+z/e)*h)}
+  const quad=(a,b,c,d,f)=>{if(f)T.push(a,b,c,a,c,d);else T.push(a,c,b,a,d,c)};
+  for(let k=1;k<nz-1;k++)for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){const c=(k*ny+j)*nx+i,s=G[c]>0;
+    if(s!=(G[c+1]>0))quad(id[c-nx-st],id[c-st],id[c],id[c-nx],s);
+    if(s!=(G[c+nx]>0))quad(id[c-1-st],id[c-1],id[c],id[c-st],s);
+    if(s!=(G[c+st]>0))quad(id[c-1-nx],id[c-nx],id[c],id[c-1],s)}
+  prog(.94,'آخذ الألوان من الصور');
+  const pos=new Float32Array(P),idx=new Uint32Array(T),nor=normals(pos,idx);KEEP={pos:pos.slice(),idx:idx.slice(),h};depthMaps(K,vs,pos,h);const col=new Uint8Array(pos.length);
+  for(let v=0;v<pos.length;v+=3){const X=pos[v],Y=pos[v+1],Z=pos[v+2],a=nor[v],b=nor[v+1],c=nor[v+2];let r=0,gg=0,bb=0,w=0,fr=0,fg=0,fb=0,fw=-1;
+    for(const q of vs){const nz2=c*q.c-a*q.n,fd=b*K.se+nz2*K.ce;if(fd<.15&&fd<fw)continue;if(hid(K,q,X,Y,Z)&&fw>-1)continue;
+      const x=X*q.c+Z*q.n,z=Z*q.c-X*q.n,dp=1-Y*K.se-z*K.ce,A=(x-K.tx)/dp,B1=(Y*K.ce-z*K.se)/dp,u=K.cx+K.f*(A*K.cr-B1*K.sr),vv=K.cy-K.f*(A*K.sr+B1*K.cr);
+      const sd=samp(q.s,u,vv);let mu=u,mv=vv;if(sd<4){const gx=samp(q.s,u+2,vv)-samp(q.s,u-2,vv),gy=samp(q.s,u,vv+2)-samp(q.s,u,vv-2),l=Math.hypot(gx,gy)||1,m=Math.min(9,4-sd);mu+=gx/l*m;mv+=gy/l*m} // لا تاخذ لون الخلفية من الحافة
+      const ui=Math.max(0,Math.min(W-1,Math.round(mu))),vi=Math.max(0,Math.min(H-1,Math.round(mv))),p=F[q.i].px,k=(vi*W+ui)*4;
+      if(fd>fw){fw=fd;fr=p[k];fg=p[k+1];fb=p[k+2]}
+      if(sd<2.5||fd<.15)continue;const g2=fd**10;r+=p[k]*g2;gg+=p[k+1]*g2;bb+=p[k+2]*g2;w+=g2}
+    if(w>1e-6){col[v]=r/w;col[v+1]=gg/w;col[v+2]=bb/w}else{col[v]=fr;col[v+1]=fg;col[v+2]=fb}}
+  post({type:'done',pos,idx,col,info:{err,used:n,total:F.length,e:cam.e*180/Math.PI,roll:cam.roll*180/Math.PI,dir,conf:mo.conf,vox:h,angles:V.map(q=>q.a),times:F.map(f=>f.t)}},[pos.buffer,idx.buffer,col.buffer])}
+// خريطة عمق صغيرة لكل صورة: عشان ما ناخذ لون جزء مغطى بجزء قدامه
+let KEEP=null,DC=4;
+function depthMaps(K,vs,pos,h){KEEP.K=K;KEEP.vs=vs;DC=Math.max(3,Math.ceil(K.f*h*2.2));const w=Math.ceil(W/DC)+1,hh=Math.ceil(H/DC)+1;KEEP.dw=w;KEEP.tol=Math.max(5*h,.03);
+  for(const q of vs){const d=q.d=new Float32Array(w*hh).fill(9);for(let i=0;i<pos.length;i+=3){const x=pos[i]*q.c+pos[i+2]*q.n,z=pos[i+2]*q.c-pos[i]*q.n,Y=pos[i+1],dp=1-Y*K.se-z*K.ce,a=(x-K.tx)/dp,b=(Y*K.ce-z*K.se)/dp,u=(K.cx+K.f*(a*K.cr-b*K.sr))/DC|0,v=(K.cy-K.f*(a*K.sr+b*K.cr))/DC|0;if(u>=0&&v>=0&&u<w&&v<hh&&dp<d[v*w+u])d[v*w+u]=dp}}}
+function hid(K,q,X,Y,Z){const x=X*q.c+Z*q.n,z=Z*q.c-X*q.n,dp=1-Y*K.se-z*K.ce,a=(x-K.tx)/dp,b=(Y*K.ce-z*K.se)/dp,u=(K.cx+K.f*(a*K.cr-b*K.sr))/DC|0,v=(K.cy-K.f*(a*K.sr+b*K.cr))/DC|0;return dp>(q.d[v*KEEP.dw+u]||9)+KEEP.tol}
+// نسخة خفيفة للعرض: مثلثات أقل، ولون الصور الأصلية في خامة وحدة
+function bake(p,S=2048,goal=42000){
+  const{idx,K,vs,h}=KEEP,nF2=normals(p,idx);let step=Math.max(1.2,Math.sqrt(idx.length/3/goal)*1.05)*h,V2,N2,T2;
+  for(let tr=0;tr<4;tr++){const M=new Map(),id=new Int32Array(p.length/3);V2=[];N2=[];const c=[];
+    for(let i=0,j=0;i<p.length;i+=3,j++){const k=(Math.floor(p[i]/step)+512)*1048576+(Math.floor(p[i+1]/step)+512)*1024+Math.floor(p[i+2]/step)+512;let q=M.get(k);if(q===undefined){q=c.length;M.set(k,q);c.push(0);V2.push(0,0,0);N2.push(0,0,0)}id[j]=q;c[q]++;for(let a=0;a<3;a++){V2[q*3+a]+=p[i+a];N2[q*3+a]+=nF2[i+a]}}
+    for(let q=0;q<c.length;q++){const l=Math.hypot(N2[q*3],N2[q*3+1],N2[q*3+2])||1;for(let a=0;a<3;a++){V2[q*3+a]/=c[q];N2[q*3+a]/=l}}
+    T2=[];const seen=new Set();for(let i=0;i<idx.length;i+=3){const a=id[idx[i]],b=id[idx[i+1]],d=id[idx[i+2]];if(a==b||b==d||a==d)continue;const m=Math.min(a,b,d),k=m==a?a+','+b+','+d:m==b?b+','+d+','+a:d+','+a+','+b;if(seen.has(k))continue;seen.add(k);T2.push(a,b,d)}
+    if(T2.length/3<goal*1.25)break;step*=1.25}
+  // فرد السطح لقطع مسطحة متصلة (6 اتجاهات)، عشان الألوان المتجاورة تبقى متجاورة وما تتسرب
+  const nt=T2.length/3,ax=new Uint8Array(nt),tn=new Float32Array(nt*3),em=new Map(),adj=new Int32Array(nt*3).fill(-1),nv=V2.length/3;let area=0;
+  const dot=(t,k)=>tn[t*3+(k>>1)]*(k&1?-1:1); // المحور: 0,1=x 2,3=y 4,5=z
+  for(let t=0;t<nt;t++){const[a,b,c]=[T2[t*3]*3,T2[t*3+1]*3,T2[t*3+2]*3],x1=V2[b]-V2[a],y1=V2[b+1]-V2[a+1],z1=V2[b+2]-V2[a+2],x2=V2[c]-V2[a],y2=V2[c+1]-V2[a+1],z2=V2[c+2]-V2[a+2];let x=y1*z2-z1*y2,y=z1*x2-x1*z2,z=x1*y2-y1*x2;const l=Math.hypot(x,y,z)||1e-12;tn[t*3]=x/l;tn[t*3+1]=y/l;tn[t*3+2]=z/l;let m=0;for(let k=1;k<6;k++)if(dot(t,k)>dot(t,m))m=k;ax[t]=m;area+=l/2*Math.max(.1,dot(t,m));
+    for(let j=0;j<3;j++){const p=T2[t*3+j],q=T2[t*3+(j+1)%3],k=p<q?p*nv+q:q*nv+p,o=em.get(k);if(o===undefined)em.set(k,t*3+j);else if(o>=0){adj[t*3+j]=o/3|0;adj[o]=t;em.set(k,-1)}}}
+  for(let it=0;it<4;it++){const n=ax.slice();for(let t=0;t<nt;t++){const c=[0,0,0,0,0,0];for(let j=0;j<3;j++)if(adj[t*3+j]>=0)c[ax[adj[t*3+j]]]++;for(let k=0;k<6;k++)if(c[k]>=2&&dot(t,k)>.35)n[t]=k}ax.set(n)}
+  const pr=(v,k)=>{const a=k>>1,x=a==0?V2[v*3+2]:V2[v*3],y=a==1?V2[v*3+2]:V2[v*3+1];return[(k&1)?-x:x,y]};
+  const PAD=5;let sc=Math.sqrt(.62*S*S/area),ext=0;for(const q of V2)ext=Math.max(ext,Math.abs(q));
+  let charts;for(let tr=0;tr<14;tr++,sc*=.93){
+    const G=Math.ceil(2*ext*sc)+4,own=new Int32Array(G*G),ch=new Int32Array(nt).fill(-1);charts=[];
+    const ras=(t,f)=>{const k=ax[t],q=[0,1,2].map(j=>pr(T2[t*3+j],k).map(c=>(c+ext)*sc+1)),d=(q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[2][0]-q[0][0])*(q[1][1]-q[0][1]);if(Math.abs(d)<1e-9)return true;const x0=Math.max(0,Math.floor(Math.min(q[0][0],q[1][0],q[2][0]))),x1=Math.min(G-1,Math.ceil(Math.max(q[0][0],q[1][0],q[2][0]))),y0=Math.max(0,Math.floor(Math.min(q[0][1],q[1][1],q[2][1]))),y1=Math.min(G-1,Math.ceil(Math.max(q[0][1],q[1][1],q[2][1])));
+      for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const X=x+.5-q[0][0],Y=y+.5-q[0][1],b1=(X*(q[2][1]-q[0][1])-Y*(q[2][0]-q[0][0]))/d,b2=(Y*(q[1][0]-q[0][0])-X*(q[1][1]-q[0][1]))/d;if(b1<1e-4||b2<1e-4||b1+b2>1-1e-4)continue;if(!f(y*G+x))return false}return true};
+    for(let s0=0;s0<nt;s0++){if(ch[s0]>=0)continue;const id=charts.length,k=ax[s0],Q=[s0],T=[];ch[s0]=id;let x0=9,y0=9,x1=-9,y1=-9;
+      while(Q.length){const t=Q.pop();if(!ras(t,c=>own[c]!=id+1)){ch[t]=-1;if(t==s0)T.push(t),ch[t]=id;else continue}else{ras(t,c=>(own[c]=id+1,true));T.push(t)}
+        for(let j=0;j<3;j++){const[x,y]=pr(T2[t*3+j],k);x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);const o=adj[t*3+j];if(o>=0&&ch[o]<0&&ax[o]==k){ch[o]=id;Q.push(o)}}}
+      charts.push({T,k,x0,y0,w:Math.ceil((x1-x0)*sc)+2*PAD+1,h:Math.ceil((y1-y0)*sc)+2*PAD+1})}
+    const o=[...charts].sort((a,b)=>b.h-a.h);let x=0,y=0,rh=0,ok=true;for(const c of o){if(c.w>S){ok=false;break}if(x+c.w>S){x=0;y+=rh;rh=0}if(y+c.h>S){ok=false;break}c.x=x;c.y=y;x+=c.w;rh=Math.max(rh,c.h)}
+    if(ok)break}
+  const px=new Uint8ClampedArray(S*S*4),set=new Uint8Array(S*S),PO=[],NO=[],UO=[],TO=[];
+  for(const c of charts){const M=new Map();for(const t of c.T){const v=[T2[t*3]*3,T2[t*3+1]*3,T2[t*3+2]*3],q=v.map(i=>{const[x,y]=pr(i/3,c.k);return[c.x+PAD+(x-c.x0)*sc,c.y+PAD+(y-c.y0)*sc]});
+    v.forEach((i,j)=>{let id=M.get(i);if(id===undefined){id=PO.length/3;M.set(i,id);PO.push(V2[i],V2[i+1],V2[i+2]);NO.push(N2[i],N2[i+1],N2[i+2]);UO.push(q[j][0]/S,q[j][1]/S)}TO.push(id)});
+    let m0=0,m1=0,m2=0;for(const k of v){m0+=V2[k]/3;m1+=V2[k+1]/3;m2+=V2[k+2]/3}const n0=N2[v[0]]+N2[v[1]]+N2[v[2]],n1=N2[v[0]+1]+N2[v[1]+1]+N2[v[2]+1],n2=N2[v[0]+2]+N2[v[1]+2]+N2[v[2]+2];
+    const cand=[];for(const Q of vs){const fd=(n1*K.se+(n2*Q.c-n0*Q.n)*K.ce)/3;cand.push([fd-(hid(K,Q,m0,m1,m2)?1.2:0),Q])}cand.sort((a,b)=>b[0]-a[0]);cand.length=Math.min(6,cand.length);const fl=cand[cand.length-1][0];
+    const d=(q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[2][0]-q[0][0])*(q[1][1]-q[0][1]);if(Math.abs(d)<1e-9)continue;
+    const X0=Math.max(0,Math.floor(Math.min(q[0][0],q[1][0],q[2][0])-1)),X1=Math.min(S-1,Math.ceil(Math.max(q[0][0],q[1][0],q[2][0])+1)),Y0=Math.max(0,Math.floor(Math.min(q[0][1],q[1][1],q[2][1])-1)),Y1=Math.min(S-1,Math.ceil(Math.max(q[0][1],q[1][1],q[2][1])+1)),eps=Math.min(.6,.8/Math.sqrt(Math.abs(d)));
+    for(let y=Y0;y<=Y1;y++)for(let x=X0;x<=X1;x++){const a=x+.5-q[0][0],b=y+.5-q[0][1],b1=(a*(q[2][1]-q[0][1])-b*(q[2][0]-q[0][0]))/d,b2=(b*(q[1][0]-q[0][0])-a*(q[1][1]-q[0][1]))/d,b0=1-b1-b2,mn=Math.min(b0,b1,b2),I0=y*S+x;if(mn<-eps||mn<0&&set[I0])continue;if(mn>=0&&set[I0]==2)continue;set[I0]=mn>=0?2:1;
+      const at3=(A,a)=>A[v[0]+a]*b0+A[v[1]+a]*b1+A[v[2]+a]*b2,PX=at3(V2,0),PY=at3(V2,1),PZ=at3(V2,2),a0=at3(N2,0),a1=at3(N2,1),a2=at3(N2,2);let R=0,Gc=0,Bc=0,w=0;
+      for(const[s0,Q]of cand){const xx=PX*Q.c+PZ*Q.n,z=PZ*Q.c-PX*Q.n,dp=1-PY*K.se-z*K.ce,A=(xx-K.tx)/dp,B1=(PY*K.ce-z*K.se)/dp;let u=K.cx+K.f*(A*K.cr-B1*K.sr),vv=K.cy-K.f*(A*K.sr+B1*K.cr);const sd=samp(Q.s,u,vv);
+        if(sd<4){const gx=samp(Q.s,u+2,vv)-samp(Q.s,u-2,vv),gy=samp(Q.s,u,vv+2)-samp(Q.s,u,vv-2),l=Math.hypot(gx,gy)||1,m=Math.min(10,4-sd);u+=gx/l*m;vv+=gy/l*m}
+        const fd=a1*K.se+(a2*Q.c-a0*Q.n)*K.ce,g2=Math.max(1e-6,fd-fl+.02)**2*(s0<-.5?1e-4:1);
+        u=Math.max(0,Math.min(W-1.01,u-.5));vv=Math.max(0,Math.min(H-1.01,vv-.5));const ui=u|0,vi=vv|0,fa=u-ui,fb=vv-vi,I=F[Q.i].px,k=(vi*W+ui)*4,W4=W*4,w0=(1-fa)*(1-fb)*g2,w1=fa*(1-fb)*g2,w2=(1-fa)*fb*g2,w3=fa*fb*g2;
+        R+=I[k]*w0+I[k+4]*w1+I[k+W4]*w2+I[k+W4+4]*w3;Gc+=I[k+1]*w0+I[k+5]*w1+I[k+W4+1]*w2+I[k+W4+5]*w3;Bc+=I[k+2]*w0+I[k+6]*w1+I[k+W4+2]*w2+I[k+W4+6]*w3;w+=g2}
+      const k=I0*4;px[k]=R/w;px[k+1]=Gc/w;px[k+2]=Bc/w}}}
+  // مد الألوان حول كل قطعة
+  for(let it=1;it<=6;it++){const add=[];for(let y=1;y<S-1;y++)for(let x=1;x<S-1;x++){const i=y*S+x;if(set[i])continue;const j=set[i-1]?i-1:set[i+1]?i+1:set[i-S]?i-S:set[i+S]?i+S:-1;if(j>=0)add.push(i,j)}for(let q=0;q<add.length;q+=2){const i=add[q]*4,j=add[q+1]*4;px[i]=px[j];px[i+1]=px[j+1];px[i+2]=px[j+2]}for(let q=0;q<add.length;q+=2)set[add[q]]=1}
+  {let a=0,b=0,c=0,n=0;for(let i=0;i<set.length;i+=7)if(set[i]){a+=px[i*4];b+=px[i*4+1];c+=px[i*4+2];n++}for(let i=0;i<set.length;i++){if(!set[i]){px[i*4]=a/n;px[i*4+1]=b/n;px[i*4+2]=c/n}px[i*4+3]=255}}
+  const P=new Float32Array(PO),N=new Float32Array(NO),UV=new Float32Array(UO),TI=new Uint32Array(TO);
+  post({type:'baked',P,N,UV,TI,charts:charts.length,px:px.buffer,S},[P.buffer,N.buffer,UV.buffer,TI.buffer,px.buffer])}
+function normals(p,t){const n=new Float32Array(p.length);for(let i=0;i<t.length;i+=3){const a=t[i]*3,b=t[i+1]*3,c=t[i+2]*3,x1=p[b]-p[a],y1=p[b+1]-p[a+1],z1=p[b+2]-p[a+2],x2=p[c]-p[a],y2=p[c+1]-p[a+1],z2=p[c+2]-p[a+2],x=y1*z2-z1*y2,y=z1*x2-x1*z2,z=x1*y2-y1*x2;for(const k of[a,b,c]){n[k]+=x;n[k+1]+=y;n[k+2]+=z}}for(let i=0;i<n.length;i+=3){const l=Math.hypot(n[i],n[i+1],n[i+2])||1;n[i]/=l;n[i+1]/=l;n[i+2]/=l}return n}
+
+let AUTO=0;
+onmessage=ev=>{const d=ev.data;try{
+  if(d.type=='reset'){F=[];V=[];W=d.W;H=d.H;AUTO=0}
+  else if(d.type=='frame'){const px=new Uint8ClampedArray(d.buf);let s=0;for(let y=H>>2;y<H*3/4;y+=2)for(let x=W>>2;x<W*3/4;x+=2){const k=(y*W+x)*4+1;s+=Math.abs(px[k]*2-px[k-4]-px[k+4])}F.push({px,t:d.t,sharp:s});post({type:'got'})}
+  else if(d.type=='seal'){ // رمي المهزوز، بدون ما نترك فراغ كبير
+    const m=F.map(f=>f.sharp).sort((a,b)=>a-b)[F.length>>1],b=F.length;let last=0;F=F.filter((f,i)=>{const bad=f.sharp<m*.55&&!last&&i;last=bad?1:0;return!bad});post({type:'sealed',n:F.length,drop:b-F.length})}
+  else if(d.type=='preview'){const o=d.o;if(!AUTO){AUTO=otsu(distMap(F[0].px))}o.auto=AUTO;F.forEach((f,j)=>{if(j!=d.i)f.D=null});const s=segment(d.i,o),src=F[d.i].px,out=new Uint8ClampedArray(src);
+    for(let k=0,q=0;k<s.m.length;k++,q+=4)if(!s.m[k]){out[q]=src[q]*.3+178;out[q+1]=src[q+1]*.3+74;out[q+2]=src[q+2]*.3+54}
+    post({type:'preview',i:d.i,W,H,buf:out.buffer,area:s.area},[out.buffer])}
+  else if(d.type=='pick'){const px=F[d.i].px;let r=0,g=0,b=0,n=0;for(let y=-2;y<3;y++)for(let x=-2;x<3;x++){const X=d.x+x,Y=d.y+y;if(X<0||Y<0||X>=W||Y>=H)continue;const k=(Y*W+X)*4;r+=px[k];g+=px[k+1];b+=px[k+2];n++}post({type:'pick',kind:d.kind,r:r/n,g:g/n,b:b/n})}
+  else if(d.type=='bake')bake(d.p)
+  else if(d.type=='build'){d.o.auto=AUTO||otsu(distMap(F[0].px));build(d.o)}
+}catch(e){post({type:'err',m:/[\u0600-\u06ff]/.test(e.message)?e.message:'صار خطأ وأنا أحسب: '+e.message})}};
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const mem=(k,v)=>{try{if(v===undefined)return localStorage.getItem('scan3d.'+k);localStorage.setItem('scan3d.'+k,v)}catch(e){return null}};
+
+/* ===== المسرح ===== */
+let R3,scene,camera,pivot,toy,disc,model=null,yaw=.5,pitch=.18,dist=4.2,idle=true,colored=true,dirty=true;
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches,ready3=!!window.THREE;
+function makeToy(){ // عصفور لعبة من أشكال بسيطة: المثال الجاهز
+  const g=new THREE.Group(),add=(geo,c,x,y,z,sx=1,sy=1,sz=1,rx=0,ry=0,rz=0)=>{const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:c,roughness:.75}));m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.rotation.set(rx,ry,rz);g.add(m)};
+  const S=new THREE.SphereGeometry(1,40,28);
+  add(S,0xffc531,0,-.28,0,.56,.5,.72);add(S,0xffc531,0,.42,.3,.4,.39,.4);
+  add(new THREE.ConeGeometry(.15,.42,24),0xff5a36,0,.4,.82,1,1,1,Math.PI/2);
+  add(S,0x1d2b38,.21,.52,.61,.06,.07,.06);add(S,0x1d2b38,-.21,.52,.61,.06,.07,.06);
+  add(S,0xf08a1c,.52,-.2,-.06,.13,.3,.46,.2);add(S,0xf08a1c,-.52,-.2,-.06,.13,.3,.46,.2);
+  add(new THREE.ConeGeometry(.22,.6,20),0xf08a1c,0,.02,-.78,1,1,.5,-1.05);
+  add(new THREE.CylinderGeometry(.27,.27,.26,32),0x2f7fd0,0,.86,.26);add(new THREE.CylinderGeometry(.42,.42,.06,32),0x2f7fd0,0,.75,.26);
+  add(new THREE.CylinderGeometry(.42,.46,.12,32),0xff5a36,0,-.74,.02);
+  return g}
+function lights(s){s.add(new THREE.HemisphereLight(0xffffff,0x7d9a98,.85));const d=new THREE.DirectionalLight(0xffffff,.75);d.position.set(-2,3,4);s.add(d)}
+if(ready3)try{
+  R3=new THREE.WebGLRenderer({canvas:$('view'),alpha:true,antialias:true,preserveDrawingBuffer:true});R3.outputEncoding=THREE.sRGBEncoding;
+  scene=new THREE.Scene();lights(scene);camera=new THREE.PerspectiveCamera(32,1,.1,50);pivot=new THREE.Group();scene.add(pivot);
+  toy=makeToy();pivot.add(toy);disc=new THREE.Mesh(new THREE.CylinderGeometry(1.25,1.25,.08,72),new THREE.MeshStandardMaterial({color:0xe9f4f1,roughness:.9}));disc.position.y=-.86;scene.add(disc);
+  const size=()=>{const c=$('view'),w=c.clientWidth,h=c.clientHeight;R3.setPixelRatio(Math.min(2,devicePixelRatio||1));R3.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();dirty=true};
+  const ro=new ResizeObserver(size);ro.observe($('view'));size();
+  const pts=new Map();let pd=0;const cv=$('view');
+  cv.onpointerdown=e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId);idle=false};
+  cv.onpointermove=e=>{const p=pts.get(e.pointerId);if(!p)return;if(pts.size==1){yaw+=(e.clientX-p[0])*.011;pitch=Math.max(-1.4,Math.min(1.4,pitch+(e.clientY-p[1])*.009))}pts.set(e.pointerId,[e.clientX,e.clientY]);if(pts.size==2){const[a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pd)dist=Math.max(1.8,Math.min(9,dist*pd/d));pd=d}dirty=true};
+  cv.onpointerup=cv.onpointercancel=e=>{pts.delete(e.pointerId);pd=0};
+  cv.addEventListener('wheel',e=>{if(!model||!e.ctrlKey&&!e.shiftKey)return;e.preventDefault();dist=Math.max(1.8,Math.min(9,dist*(1+e.deltaY*.001)));dirty=true},{passive:false});
+  const tick=()=>{requestAnimationFrame(tick);if(idle&&!still&&!document.hidden&&$('busy').hidden){yaw+=.007;dirty=true}if(!dirty)return;dirty=false;pivot.rotation.y=yaw;camera.position.set(0,Math.sin(pitch)*dist,Math.cos(pitch)*dist);camera.lookAt(0,-.02,0);R3.render(scene,camera)};tick();
+}catch(e){R3=null}
+if(!R3)$('cap').textContent='متصفحك ما قدر يشغل العرض الثلاثي، بس تقدر تبني المجسم وتحفظه.';
+
+/* ===== الحالة ===== */
+let w,busyJob=0,src=null,nF=0,taps=[],tool='bg',grid=+(mem('grid')||168),mesh=null,mirrored=false,cur=null,pvBusy=false,pvNext=false,waiters={};
+function boot(){if(w)w.terminate();w=new Worker(URL.createObjectURL(new Blob([$('wsrc').textContent],{type:'text/javascript'})));waiters={};pvBusy=pvNext=false;
+  w.onmessage=e=>{const d=e.data;if(d.type=='prog')return bar(d.p,d.s);if(d.type=='err'){const x=waiters.done||waiters.preview||waiters.sealed;waiters={};pvBusy=false;if(x)x[1](new Error(d.m));return}const q=waiters[d.type];if(q){delete waiters[d.type];q[0](d)}};
+  w.onerror=e=>{const x=Object.values(waiters)[0];waiters={};if(x)x[1](new Error('ذاكرة الجهاز ما كفت، أو وقف الحساب. جرّب دقة أقل.'))}}
+const ask=(m,type,tr)=>new Promise((y,n)=>{waiters[type]=[y,n];w.postMessage(m,tr||[])});
+const show=s=>{for(const i of['s1','busy','s2','s3'])$(i).hidden=i!=s;if(s!='busy')$('errbox').hidden=true};
+const bar=(p,s)=>{$('bar').value=p;if(s)$('btxt').textContent=s};
+const fail=(e,to)=>{show(to);$('err').textContent=e.message||String(e);$('errbox').hidden=false;$('errbox').scrollIntoView({block:'center'})};
+const opts=()=>({thr:+$('thr').value,base:+$('base').value/1000,taps,zoom:+$('zoom').value,dir:+$('dir').value,fill:$('fill').checked,grid,photos:src&&src.kind=='img',tEnd:src?src.t1:0});
+$('cancel').onclick=()=>{busyJob++;boot();src=null;show('s1')};
+
+/* ===== أخذ الصور ===== */
+const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+function sizeFor(a,b,L=880){const k=Math.min(1,L/Math.max(a,b));return[Math.round(a*k),Math.round(b*k)]}
+async function push(img,W,H,t){cx.drawImage(img,0,0,W,H);const d=cx.getImageData(0,0,W,H).data.buffer;await ask({type:'frame',buf:d,t},'got',[d])}
+function seek(v,t){return new Promise((y,n)=>{const to=setTimeout(()=>{v.onseeked=null;y()},4000);v.onseeked=()=>{clearTimeout(to);v.onseeked=null;y()};v.currentTime=Math.min(Math.max(.001,t),v.duration-.02)})}
+async function openVideo(file){
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=URL.createObjectURL(file);
+  await new Promise((y,n)=>{v.onloadeddata=y;v.onerror=()=>n(new Error('المتصفح ما قدر يفتح هذا المقطع. جرّب متصفح كروم، أو صوّر بصيغة H.264 من إعدادات الكاميرا.'));setTimeout(()=>n(new Error('المقطع ما فتح. جرّب مقطع أقصر أو متصفح ثاني.')),30000)});
+  if(!isFinite(v.duration)){v.currentTime=1e7;await new Promise(r=>{v.ondurationchange=r;setTimeout(r,3000)});await seek(v,0)}
+  if(!isFinite(v.duration)||v.duration<2)throw new Error('المقطع قصير مرة. لازم لفة كاملة.');
+  return v}
+// وين تبدأ اللفة ووين تكمل 360؟
+async function findTurn(v,job){
+  const n=Math.min(110,Math.max(50,Math.round(v.duration*4))),[a,b]=sizeFor(v.videoWidth,v.videoHeight,72),c=document.createElement('canvas');c.width=a;c.height=b;const x=c.getContext('2d',{willReadFrequently:true}),T=[];
+  for(let i=0;i<n;i++){const t=v.duration*i/(n-1);await seek(v,t);if(job!=busyJob)return;x.drawImage(v,0,0,a,b);const p=x.getImageData(0,0,a,b).data,g=new Float32Array(a*b*3);for(let k=0,q=0;k<p.length;k+=4){g[q++]=p[k];g[q++]=p[k+1];g[q++]=p[k+2]}T.push([Math.min(t,v.duration-.02),g]);bar(i/n*.4,'أدور على بداية اللفة ونهايتها')}
+  const df=(p,q)=>{let s=0;for(let i=0;i<p.length;i++){const d=Math.abs(p[i]-q[i]);if(d>9)s+=d}return s/p.length};
+  const D=T.slice(1).map((e,i)=>df(e[1],T[i][1])),md=[...D].sort((p,q)=>p-q)[Math.floor(D.length*.6)];
+  let s=0,e=n-1;while(s<n/2&&D[s]<md*.35)s++;while(e>n/2&&D[e-1]<md*.35)e--;
+  const curve=[];for(let i=s;i<=e;i++)curve.push(df(T[i][1],T[s][1]));const mx=Math.max(...curve);
+  let best=-1,bv=1e9;for(let i=Math.max(4,Math.round(curve.length*.12));i<curve.length;i++){const rose=Math.max(...curve.slice(0,i))>mx*.6;if(!rose)continue;const loc=curve[i]<=(curve[i-1]??1e9)&&curve[i]<=(curve[i+1]??1e9);if(loc&&curve[i]<mx*.45){if(best<0||curve[i]<bv*.6){best=i;bv=curve[i]}}}
+  let t1=best>0?T[s+best][0]:T[e][0];const t0=T[s][0];
+  if(best>0){const dt=v.duration/(n-1);let bt=t1,b2=1e9;for(let k=-5;k<=5;k++){const t=t1+dt*k/5;if(t>v.duration)continue;await seek(v,t);x.drawImage(v,0,0,a,b);const p=x.getImageData(0,0,a,b).data;let q=0,z=0;for(let i=0;i<p.length;i+=4)for(let c=0;c<3;c++){const d=p[i+c]-T[s][1][z++];q+=d*d}if(q<b2){b2=q;bt=t}}t1=bt}
+  return{t0,t1,sure:best>0}}
+async function extract(job){
+  const v=src.v,[W,H]=sizeFor(v.videoWidth,v.videoHeight),n=grid>200?90:grid<130?54:72;cv.width=W;cv.height=H;
+  w.postMessage({type:'reset',W,H});for(let i=0;i<n;i++){const t=src.t0+(src.t1-src.t0)*i/n;await seek(v,t);if(job!=busyJob)return false;await push(v,W,H,t);bar(.4+.6*i/n,`آخذ الصور من المقطع: ${i+1} من ${n}`)}
+  const r=await ask({type:'seal'},'sealed');nF=r.n;return true}
+async function thumbs(){const v=src.v;for(const[c,t]of[['ta',src.t0],['tb',src.t1]]){await seek(v,t);const[a,b]=sizeFor(v.videoWidth,v.videoHeight,300);$(c).width=a;$(c).height=b;$(c).getContext('2d').drawImage(v,0,0,a,b)}}
+async function run(fn,back='s1'){const job=++busyJob;show('busy');bar(0,'أفتح الملف');$('busy').scrollIntoView({block:'center'});try{if(await fn(job)!==false&&job==busyJob)await stepTwo()}catch(e){if(job==busyJob)fail(e,back)}}
+async function stepTwo(){show('s2');$('fr').max=nF-1;$('fr').value=0;$('turnbox').hidden=src.kind!='vid';$('reex').hidden=true;if(src.kind=='vid'){for(const i of['t0','t1']){$(i).min=0;$(i).max=src.v.duration;$(i).step=.02;$(i).value=src[i]}thumbs()}$('s2').scrollIntoView();await preview()}
+const clean=()=>{if(src&&src.v)URL.revokeObjectURL(src.v.src);src=null;taps=[];$('undo').disabled=true;$('thr').value=100;$('base').value=0;$('dir').value=0;$('fill').checked=false};
+$('fill').onchange=()=>preview();
+$('fvid').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;clean();boot();run(async job=>{const v=await openVideo(f);const r=await findTurn(v,job);if(!r)return false;src={kind:'vid',v,...r};return extract(job)})};
+$('fimg').onchange=e=>{const fs=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));e.target.value='';if(!fs.length)return;clean();boot();run(async job=>{
+  if(fs.length<12)throw new Error('الصور قليلة. لازم 12 على الأقل من لفة كاملة، و24 أو أكثر أفضل.');src={kind:'img'};let W,H;const use=fs.length>100?fs.filter((_,i)=>i%Math.ceil(fs.length/100)==0):fs;
+  for(let i=0;i<use.length;i++){let b;try{b=await createImageBitmap(use[i])}catch(e){throw new Error('ما قدرت أفتح الصورة '+use[i].name)}if(!i){[W,H]=sizeFor(b.width,b.height);cv.width=W;cv.height=H;w.postMessage({type:'reset',W,H})}else if(Math.abs(b.width/b.height-W/H)>.02)throw new Error('الصور مقاساتها مختلفة. صورها كلها بنفس الوضعية.');await push(b,W,H,i);b.close();if(job!=busyJob)return false;bar(i/use.length,`أفتح الصور: ${i+1} من ${use.length}`)}
+  nF=use.length})};
+async function demoFrames(cb,n=48,W=500,H=660){const c=document.createElement('canvas');c.width=W;c.height=H;const r=new THREE.WebGLRenderer({canvas:c,antialias:true,preserveDrawingBuffer:true});r.outputEncoding=THREE.sRGBEncoding;const s=new THREE.Scene();s.background=new THREE.Color(0xdfe9e7);lights(s);const t=makeToy();s.add(t);
+  const f=.77*H,k=new THREE.PerspectiveCamera(2*Math.atan(H/2/f)*180/Math.PI,W/H,.1,50),e=.1,d=3.5;k.position.set(0,Math.sin(e)*d,Math.cos(e)*d);k.lookAt(0,0,0);
+  for(let i=0;i<n;i++){t.rotation.y=2*Math.PI*i/n;r.render(s,k);if(await cb(c,i,n)===false)break}r.dispose();r.forceContextLoss()}
+$('demo').disabled=!R3;
+$('demo').onclick=()=>{clean();boot();run(async job=>{src={kind:'img',demo:true};const W=500,H=660;cv.width=W;cv.height=H;w.postMessage({type:'reset',W,H});nF=48;await demoFrames(async(c,i,n)=>{await push(c,W,H,i);bar(i/n,'أجهّز المثال')})})};
+
+/* ===== القص ===== */
+async function preview(){if(pvBusy){pvNext=true;return}pvBusy=true;try{const d=await ask({type:'preview',i:+$('fr').value,o:opts()},'preview');const c=$('pv');c.width=d.W;c.height=d.H;c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d.buf),d.W,d.H),0,0)}catch(e){}pvBusy=false;if(pvNext){pvNext=false;preview()}}
+for(const i of['fr','thr','base'])$(i).oninput=preview;
+const seg=(id,cb)=>$(id).onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of $(id).children)x.setAttribute('aria-pressed',x==b);cb(b.dataset.v)};
+seg('tool',v=>tool=v);seg('qual',v=>{grid=+v;mem('grid',v)});for(const x of $('qual').children)x.setAttribute('aria-pressed',+x.dataset.v==grid);
+$('pv').onclick=async e=>{const c=$('pv'),r=c.getBoundingClientRect(),k=Math.min(r.width/c.width,r.height/c.height),x=Math.round((e.clientX-r.left-(r.width-c.width*k)/2)/k),y=Math.round((e.clientY-r.top-(r.height-c.height*k)/2)/k);if(x<0||y<0||x>=c.width||y>=c.height)return;const p=await ask({type:'pick',i:+$('fr').value,x,y,kind:tool},'pick');taps.push({kind:p.kind,r:p.r,g:p.g,b:p.b});$('undo').disabled=false;preview()};
+$('undo').onclick=()=>{taps.pop();$('undo').disabled=!taps.length;preview()};
+let tt;for(const i of['t0','t1'])$(i).oninput=()=>{let a=+$('t0').value,b=+$('t1').value;if(b<a+1)return;src.t0=a;src.t1=b;$('reex').hidden=false;$('build').disabled=true;clearTimeout(tt);tt=setTimeout(thumbs,150)};
+$('reex').onclick=()=>{$('build').disabled=false;run(job=>extract(job),'s2')};
+$('back').onclick=$('fresh').onclick=()=>{$('build').disabled=false;clean();boot();stageToy();show('s1');$('s1').scrollIntoView()};
+$('zoom').value=mem('zoom')||'1';$('zoom').onchange=()=>mem('zoom',$('zoom').value);$('hmm').value=mem('hmm')||100;
+
+/* ===== البناء والنتيجة ===== */
+$('build').onclick=async()=>{const job=++busyJob;show('busy');bar(0,'أبدأ');$('busy').scrollIntoView({block:'center'});try{const d=await ask({type:'build',o:opts()},'done');if(job!=busyJob)return;mesh={p0:d.pos,idx:d.idx,col:d.col,info:d.info};mirrored=false;$('nm').value='';live(true);finish();show('s3');scrollTo({top:0,behavior:still?'auto':'smooth'})}catch(e){if(job==busyJob)fail(e,'s2')}};
+$('again').onclick=()=>{show('s2');$('s2').scrollIntoView();preview()};
+function taubin(p,t,it){if(!it)return p;const n=p.length/3,A=new Float32Array(p),S=new Float32Array(p.length),C=new Uint16Array(n);for(let i=0;i<t.length;i++)C[t[i]]+=2;
+  for(let k=0;k<it*2;k++){const l=k%2?-.53:.5;S.fill(0);for(let i=0;i<t.length;i+=3)for(let j=0;j<3;j++){const a=t[i+j]*3,b=t[i+(j+1)%3]*3,c=t[i+(j+2)%3]*3;S[a]+=A[b]+A[c];S[a+1]+=A[b+1]+A[c+1];S[a+2]+=A[b+2]+A[c+2]}for(let i=0;i<n;i++)for(let j=0;j<3;j++){const q=i*3+j;A[q]+=l*(S[q]/C[i]-A[q])}}return A}
+function finish(){const m=mesh,p=taubin(m.p0,m.idx,+$('smooth').value);let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];if(mirrored)for(let i=0;i<p.length;i+=3)p[i]=-p[i];for(let i=0;i<p.length;i++){const a=i%3;if(p[i]<lo[a])lo[a]=p[i];if(p[i]>hi[a])hi[a]=p[i]}
+  // المنتصف على المحور والقاع على الصفر
+  for(let i=0;i<p.length;i+=3){p[i]-=(lo[0]+hi[0])/2;p[i+1]-=lo[1];p[i+2]-=(lo[2]+hi[2])/2}m.off=[(lo[0]+hi[0])/2,lo[1],(lo[2]+hi[2])/2];m.p=p;m.size=[hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]];
+  m.t=m.idx;if(mirrored){m.t=new Uint32Array(m.idx);for(let i=0;i<m.t.length;i+=3){const a=m.t[i];m.t[i]=m.t[i+1];m.t[i+1]=a}}
+  const f=m.info,bad=f.err>1.6;let s=bad?'النتيجة مو أكيدة، الصور ما ركبت مع بعض زين. تأكد إن البداية والنهاية نفس الوضعية وإن القص نظيف في كل الصور.':`ركبت ${f.used} صورة مع بعض.`;
+  if(f.e>16)s+=' الجوال كان أعلى من القطعة بزاوية '+Math.round(f.e)+' درجة. نزّله لمستواها عشان يطلع السطح العلوي أصح.';if(!src.demo&&+$('dir').value==0&&f.conf<.3)s+=' ما قدرت أتأكد من اتجاه اللف، فتأكد إن المجسم مو معكوس.';$('qnote').textContent=s;
+  dims();stageMesh();rebake()}
+// الخامة تنحسب بالخلفية بعد ما يظهر المجسم
+let baking=0,tex=null;
+async function rebake(){const my=++baking,job=busyJob;tex=null;arState();const m=mesh,raw=taubin(m.p0,m.idx,+$('smooth').value);while(waiters.baked){await wait(80)}if(my!=baking||job!=busyJob)return;
+  try{const d=await ask({type:'bake',p:raw},'baked');if(my!=baking||mesh!=m)return;
+    const c=document.createElement('canvas');c.width=c.height=d.S;c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d.px),d.S,d.S),0,0);
+    const k=mirrored?-1:1,P=d.P,N=d.N,U=d.UV;for(let i=0;i<P.length;i+=3){P[i]=P[i]*k-m.off[0];P[i+1]-=m.off[1];P[i+2]-=m.off[2];N[i]*=k}
+    const T=d.TI;if(mirrored)for(let i=0;i<T.length;i+=3){const a=T[i];T[i]=T[i+1];T[i+1]=a}
+    const jpg=await new Promise(y=>c.toBlob(y,'image/jpeg',.9));if(my!=baking)return;tex={P,N,U,T,jpg,c};stageMesh();arState()}
+  catch(e){if(my==baking){$('saved').textContent='ما قدرت أجهز نسخة الألوان. ملف STL ما تأثر.';$('keep').disabled=false}}}
+function scale(){return Math.max(1,Math.min(2000,+$('hmm').value||100))/mesh.size[1]}
+function dims(){const k=scale(),s=mesh.size.map(x=>(x*k).toFixed(1));$('dims').textContent=`${s[0]} × ${s[2]} × ${s[1]} mm`}
+function stageToy(){if(!R3)return;if(model){pivot.remove(model);model.geometry.dispose();model=null}toy.visible=disc.visible=true;idle=true;dist=4.2;pitch=.18;$('cap').textContent='صوّر القطعة وهي تلف، والأداة تبنيها لك على جوالك.';dirty=true}
+function stageMesh(){if(!R3)return;if(model){pivot.remove(model);model.geometry.dispose();if(model.material.map)model.material.map.dispose()}const g=new THREE.BufferGeometry(),k=1.75/Math.max(...mesh.size);let mat;
+  if(colored&&tex){g.setAttribute('position',new THREE.BufferAttribute(tex.P,3));g.setAttribute('normal',new THREE.BufferAttribute(tex.N,3));g.setAttribute('uv',new THREE.BufferAttribute(tex.U,2));g.setIndex(new THREE.BufferAttribute(tex.T,1));const t=new THREE.CanvasTexture(tex.c);t.flipY=false;t.encoding=THREE.sRGBEncoding;t.generateMipmaps=false;t.minFilter=THREE.LinearFilter;mat=new THREE.MeshBasicMaterial({map:t})}else{g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(mesh.p),3));const c=new Float32Array(mesh.col.length);for(let i=0;i<c.length;i++)c[i]=Math.pow(mesh.col[i]/255,2.2);g.setAttribute('color',new THREE.BufferAttribute(c,3));g.setIndex(new THREE.BufferAttribute(mesh.t,1));g.computeVertexNormals();mat=new THREE.MeshStandardMaterial({vertexColors:colored,color:colored?0xffffff:0xe8dfd2,roughness:.8,side:THREE.DoubleSide})}
+  model=new THREE.Mesh(g,mat);model.scale.setScalar(k);model.position.y=-mesh.size[1]*k/2;toy.visible=disc.visible=false;pivot.add(model);$('cap').textContent='اسحب عشان تلفه، وبإصبعين تكبّر.';dirty=true}
+$('hmm').oninput=()=>{if(mesh){dims();arState()}mem('hmm',$('hmm').value)};$('smooth').onchange=()=>mesh&&finish();
+$('mir').onclick=()=>{mirrored=!mirrored;finish()};
+$('col').onclick=()=>{colored=!colored;$('col').textContent=colored?'أخفِ الألوان':'أظهر الألوان';$('col').setAttribute('aria-pressed',colored);stageMesh()};
+
+/* ===== الحفظ ===== */
+function stlBlob(){const{p,t}=mesh,k=scale(),n=t.length/3,b=new ArrayBuffer(84+50*n),d=new DataView(b);d.setUint32(80,n,true);let o=84;const P=i=>[p[i*3]*k,-p[i*3+2]*k,p[i*3+1]*k];
+  for(let i=0;i<t.length;i+=3){const a=P(t[i]),q=P(t[i+1]),c=P(t[i+2]),u=[q[0]-a[0],q[1]-a[1],q[2]-a[2]],v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]],N=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...N)||1;for(const x of[N[0]/l,N[1]/l,N[2]/l,...a,...q,...c]){d.setFloat32(o,x,true);o+=4}o+=2}return new Blob([b],{type:'model/stl'})}
+async function glbBlob(){ // GLB بالمتر، عشان يطلع في الغرفة بحجمه الحقيقي
+  const k=scale()/1000,{P,N,U,T,jpg}=tex,Q=new Float32Array(P.length),lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(let i=0;i<P.length;i++){Q[i]=P[i]*k;const a=i%3;if(Q[i]<lo[a])lo[a]=Q[i];if(Q[i]>hi[a])hi[a]=Q[i]}
+  const n=P.length/3,im=new Uint8Array(await jpg.arrayBuffer()),pad=new Uint8Array((4-im.length%4)%4),len=[Q.byteLength,N.byteLength,U.byteLength,T.byteLength,im.length],off=[0];len.forEach((l,i)=>off.push(off[i]+l));const tot=off[5]+pad.length;
+  let j=new TextEncoder().encode(JSON.stringify({asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],images:[{bufferView:4,mimeType:'image/jpeg'}],samplers:[{magFilter:9729,minFilter:9987,wrapS:33071,wrapT:33071}],textures:[{source:0,sampler:0}],materials:[{pbrMetallicRoughness:{baseColorTexture:{index:0},metallicFactor:0,roughnessFactor:.85}}],meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:1,TEXCOORD_0:2},indices:3,material:0}]}],buffers:[{byteLength:tot}],bufferViews:len.map((l,i)=>({buffer:0,byteOffset:off[i],byteLength:l,...(i<3?{target:34962}:i==3?{target:34963}:{})})),accessors:[{bufferView:0,componentType:5126,count:n,type:'VEC3',min:lo,max:hi},{bufferView:1,componentType:5126,count:n,type:'VEC3'},{bufferView:2,componentType:5126,count:n,type:'VEC2'},{bufferView:3,componentType:5125,count:T.length,type:'SCALAR'}]}));
+  const jp=new Uint8Array((4-j.length%4)%4).fill(32),jl=j.length+jp.length,u=a=>new Uint32Array(a);return new Blob([u([0x46546c67,2,28+jl+tot,jl,0x4e4f534a]),j,jp,u([tot,0x4e4942]),Q,N,U,T,im,pad],{type:'model/gltf-binary'})}
+async function zip(name,blob){const d=new Uint8Array(await blob.arrayBuffer()),T=new Uint32Array(256);for(let i=0;i<256;i++){let c=i;for(let k=0;k<8;k++)c=c&1?0xedb88320^c>>>1:c>>>1;T[i]=c}let c=-1;for(let i=0;i<d.length;i++)c=T[(c^d[i])&255]^c>>>8;c=~c>>>0;const nm=new TextEncoder().encode(name),L=new DataView(new ArrayBuffer(30)),D=new DataView(new ArrayBuffer(46)),E=new DataView(new ArrayBuffer(22));
+  L.setUint32(0,0x04034b50,true);L.setUint16(4,20,true);L.setUint16(12,33,true);L.setUint32(14,c,true);L.setUint32(18,d.length,true);L.setUint32(22,d.length,true);L.setUint16(26,nm.length,true);
+  D.setUint32(0,0x02014b50,true);D.setUint16(4,20,true);D.setUint16(6,20,true);D.setUint16(14,33,true);D.setUint32(16,c,true);D.setUint32(20,d.length,true);D.setUint32(24,d.length,true);D.setUint16(28,nm.length,true);
+  E.setUint32(0,0x06054b50,true);E.setUint16(8,1,true);E.setUint16(10,1,true);E.setUint32(12,46+nm.length,true);E.setUint32(16,30+nm.length+d.length,true);return new Blob([L,nm,d,D,nm,E])}
+let dl=null;const hosted=!!(window.claude&&window.claude.use);if(hosted)window.claude.use('downloads').then(x=>dl=x,()=>{});
+async function save(name,blob){const s=$('saved');s.textContent='';if(hosted){if(!dl){s.textContent='الحفظ مو متاح هنا. افتح الرابط في متصفح الجوال وأعد المحاولة.';return}
+    try{if(name.endsWith('.glb')){blob=await zip(name,blob);name=name.replace('.glb','.zip')}await dl.save({filename:name,data:blob});s.textContent='انحفظ باسم '+name}catch(e){s.textContent=e.code=='declined'?'ما انحفظ، لأنك لغيت.':e.code=='rate_limited'?'فيه طلب حفظ مفتوح. لحظة وجرّب مرة ثانية.':'التطبيق هنا ما يقدر يحفظ الملف. افتح الرابط في متصفح الجوال أو الكمبيوتر.'}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);s.textContent='انحفظ باسم '+name}
+$('stl').onclick=()=>save('mujassam.stl',stlBlob());$('glb').onclick=async()=>{if(tex)save('mujassam.glb',await glbBlob())};
+
+/* ===== العرض في الغرفة =====
+   كروم أندرويد: WebXR. الآيفون: Quick Look. يحتاج الصفحة تكون مفتوحة لحالها على رابط https، مو داخل إطار. */
+let mv=null,mvLib=null,arURL=null,arT;
+const framed=self!==top||hosted,arMsg=(t,on)=>{$('armsg').textContent=t;$('ar').disabled=!on};
+function arState(){$('glb').disabled=!tex;$('keep').disabled=!tex;$('ar').hidden=framed;if(framed){$('armsg').textContent='العرض في الغرفة يشتغل لما ينفتح الموقع على رابطه الخاص، لأن الكاميرا ثلاثية الأبعاد مقفلة داخل صفحات Claude.';return}
+  arMsg(tex?'أجهّز العرض':'أجهّز الألوان',false);clearTimeout(arT);if(tex)arT=setTimeout(arPrep,350)}
+async function arPrep(){const t=tex;try{
+  mvLib=mvLib||import('https://cdn.jsdelivr.net/npm/@google/model-viewer@4.4.0/dist/model-viewer.min.js').catch(e=>{mvLib=null;throw e});await mvLib;
+  if(mv)mv.remove();mv=document.createElement('model-viewer');for(const[k,v]of Object.entries({ar:'','ar-modes':'webxr quick-look','ar-scale':'fixed',loading:'eager',reveal:'auto','shadow-intensity':'1',alt:'مجسمك'}))mv.setAttribute(k,v);mv.dir='ltr';mv.style.cssText='position:fixed;bottom:0;left:0;width:2px;height:2px;opacity:.01;pointer-events:none';
+  const hide=document.createElement('span');hide.slot='ar-button';mv.append(hide);
+  const url=URL.createObjectURL(await glbBlob());if(t!==tex){URL.revokeObjectURL(url);return}if(arURL)URL.revokeObjectURL(arURL);arURL=url;
+  const ok=new Promise((y,n)=>{mv.addEventListener('load',y,{once:true});mv.addEventListener('error',n,{once:true})});mv.src=url;document.body.append(mv);await ok;await wait(300);if(t!==tex)return;
+  mv.addEventListener('ar-status',e=>{const s=e.detail.status;mv.style.opacity=s=='session-started'||s=='object-placed'?1:.01;if(s=='failed')arMsg('ما قدرت أفتح الكاميرا. تأكد إنك سمحت لها، وإن "خدمات Google Play للواقع المعزز" منزلة.',true)});
+  if(mv.canActivateAR)arMsg('يطلع بحجمه الحقيقي حسب الارتفاع اللي كتبته.',true);else arMsg('جهازك أو متصفحك ما يدعم العرض في الغرفة. افتح الموقع من كروم على أندرويد، أو سفاري على الآيفون.',false)
+}catch(e){if(t===tex)arMsg('ما قدرت أحمّل أداة العرض. شيك على النت.',false)}}
+$('ar').onclick=()=>mv&&mv.activateAR();
+
+/* ===== مجسماتي: حفظ محلي في IndexedDB ===== */
+function live(on){for(const e of document.querySelectorAll('.live'))e.hidden=!on;$('kmsg').textContent=''}
+let dbp;const DB=()=>dbp||(dbp=new Promise((y,n)=>{const q=indexedDB.open('scan3d',1);q.onupgradeneeded=()=>q.result.createObjectStore('models',{keyPath:'id'});q.onsuccess=()=>y(q.result);q.onerror=()=>n(q.error)}).catch(e=>{dbp=null;throw e}));
+const tx=async(mode,f)=>{const d=await DB();return new Promise((y,n)=>{const t=d.transaction('models',mode),q=f(t.objectStore('models'));t.oncomplete=()=>y(q.result);t.onerror=t.onabort=()=>n(t.error||q.error)})};
+const thumb=()=>{const c=document.createElement('canvas');c.width=c.height=320;const x=c.getContext('2d');x.fillStyle='#0d4a4c';x.fillRect(0,0,320,320);if(R3){R3.render(scene,camera);const v=$('view'),n=Math.min(v.width,v.height);x.drawImage(v,(v.width-n)/2,(v.height-n)/2,n,n,0,0,320,320)}return c.toDataURL('image/jpeg',.82)};
+$('keep').onclick=async()=>{const m=mesh,k=$('keep');k.disabled=true;try{m.id=m.id||Date.now();const old=await tx('readonly',o=>o.get(m.id));
+    await tx('readwrite',o=>o.put({id:m.id,name:$('nm').value.trim()||'بدون اسم',h:+$('hmm').value||100,at:old?old.at:Date.now(),thumb:thumb(),p:m.p,t:m.t,col:m.col,size:m.size,tex:tex&&{P:tex.P,N:tex.N,U:tex.U,T:tex.T,jpg:tex.jpg}}));
+    try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+    $('kmsg').textContent='انحفظ. تلقاه في "مجسماتي" في الصفحة الأولى.';list()}
+  catch(e){$('kmsg').textContent=e&&e.name=='QuotaExceededError'?'المساحة ما كفت. احذف مجسم قديم وجرّب مرة ثانية.':'المتصفح ما سمح بالحفظ. تأكد إنك مو في وضع التصفح الخفي، أو نزّل الملف.'}k.disabled=false};
+async function list(){let a=[];try{a=await tx('readonly',o=>o.getAll())}catch(e){}a.sort((x,y)=>y.at-x.at);$('mine').hidden=!a.length;$('list').replaceChildren(...a.map(m=>{
+  const c=document.createElement('article'),o=document.createElement('button'),i=document.createElement('img'),b=document.createElement('b'),z=document.createElement('span'),d=document.createElement('button');
+  o.className='open';o.setAttribute('aria-label','افتح '+m.name);i.src=m.thumb;i.alt='';o.append(i);o.onclick=()=>openSaved(m.id);b.textContent=m.name;z.className='mute';z.textContent='الارتفاع '+m.h+' ملم';
+  d.className='del';d.textContent='احذف';let sure=0;d.onclick=async()=>{if(!sure){sure=1;d.textContent='متأكد؟ اضغط مرة ثانية';setTimeout(()=>{sure=0;d.textContent='احذف'},4000);return}try{await tx('readwrite',s=>s.delete(m.id));list()}catch(e){$('mmsg').textContent='ما قدرت أحذفه. جرّب مرة ثانية.'}};c.append(o,b,z,d);return c}))}
+async function openSaved(id){try{const m=await tx('readonly',o=>o.get(id));let t=null;if(m.tex){const b=await createImageBitmap(m.tex.jpg),c=document.createElement('canvas');c.width=b.width;c.height=b.height;c.getContext('2d').drawImage(b,0,0);b.close();t={...m.tex,c}}
+    clean();src={kind:'saved'};++busyJob;++baking;mirrored=false;mesh={id:m.id,p:m.p,t:m.t,col:m.col,size:m.size};tex=t;$('nm').value=m.name=='بدون اسم'?'':m.name;$('hmm').value=m.h;live(false);$('saved').textContent='';$('qnote').textContent='مجسم محفوظ. تقدر تغير اسمه وارتفاعه وتحفظه من جديد.';dims();stageMesh();show('s3');arState();if(!t)$('keep').disabled=false;scrollTo({top:0})}
+  catch(e){$('mmsg').textContent='ما قدرت أفتح هذا المجسم.'}}
+boot();list();
+}
+</script>
+</body>
+</html>
